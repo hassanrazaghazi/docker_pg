@@ -1,0 +1,202 @@
+# PostgreSQL 17 Docker Setup Guide
+
+## 📁 Project Structure
+```
+your-project/
+├── docker-compose.yml
+├── postgresql.conf
+├── dump.sql              # Your SQL dump file
+└── postgres_data/        # Create empty directory
+```
+
+## 🚀 Quick Start
+
+### 1. Create Project Directory
+```bash
+mkdir pg17-docker && cd pg17-docker
+mkdir postgres_data
+```
+
+### 2. Place Your Files
+- Copy `docker-compose.yml` to project root
+- Copy `postgresql.conf` to project root
+- Copy your SQL dump as `dump.sql` in project root
+
+### 3. Configure Environment
+Edit `docker-compose.yml` and update:
+```yaml
+POSTGRES_DB: your_database_name
+POSTGRES_USER: your_username
+POSTGRES_PASSWORD: your_secure_password
+```
+
+### 4. Adjust Resource Limits
+In `docker-compose.yml`, modify as needed:
+```yaml
+cpus: '2.0'          # CPU cores
+memory: 4G           # RAM
+size=10G            # Disk space
+```
+
+### 5. Start Services
+```bash
+# Start containers
+docker-compose up -d
+
+# Check logs
+docker-compose logs -f postgres
+
+# Wait for database to initialize (first run takes longer)
+```
+
+## 🔌 Connecting
+
+### From Your Application
+```
+Host: localhost
+Port: 5432
+Database: your_database
+Username: postgres
+Password: your_password
+```
+
+### From PgAdmin
+1. Open browser: `http://localhost:5050`
+2. Login: `admin@admin.com` / `admin`
+3. Right-click "Servers" → "Register" → "Server"
+4. **General tab:** Name: `pg17_limited`
+5. **Connection tab:**
+   - Host: `postgres` (container name)
+   - Port: `5432`
+   - Database: `your_database`
+   - Username: `postgres`
+   - Password: `your_password`
+6. Save
+
+## 📊 Resource Monitoring
+
+### Check Container Stats
+```bash
+# Real-time stats
+docker stats pg17_limited
+
+# Container info
+docker inspect pg17_limited
+```
+
+### Check PostgreSQL Usage
+```sql
+-- Connect to database
+docker exec -it pg17_limited psql -U postgres -d your_database
+
+-- Database size
+SELECT pg_size_pretty(pg_database_size('your_database'));
+
+-- Table sizes
+SELECT 
+    schemaname,
+    tablename,
+    pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) AS size
+FROM pg_tables
+ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC
+LIMIT 10;
+
+-- Active connections
+SELECT count(*) FROM pg_stat_activity;
+
+-- Cache hit ratio
+SELECT 
+    sum(heap_blks_read) as heap_read,
+    sum(heap_blks_hit) as heap_hit,
+    sum(heap_blks_hit) / (sum(heap_blks_hit) + sum(heap_blks_read)) as ratio
+FROM pg_statio_user_tables;
+```
+
+## 🔧 Management Commands
+
+```bash
+# Stop containers
+docker-compose down
+
+# Stop and remove volumes (DATA LOSS!)
+docker-compose down -v
+
+# Restart
+docker-compose restart
+
+# View logs
+docker-compose logs -f postgres
+
+# Execute SQL
+docker exec -it pg17_limited psql -U postgres -d your_database -f /path/to/file.sql
+
+# Backup database
+docker exec pg17_limited pg_dump -U postgres your_database > backup.sql
+
+# Restore from new dump
+docker exec -i pg17_limited psql -U postgres -d your_database < new_dump.sql
+```
+
+## 🎯 Storage Limit Implementation
+
+For strict storage limits, use disk quota:
+
+### Linux (ext4/xfs)
+```bash
+# Create sparse file
+fallocate -l 10G postgres_storage.img
+
+# Format
+mkfs.ext4 postgres_storage.img
+
+# Mount with quota
+sudo mount -o loop,quota postgres_storage.img ./postgres_data
+```
+
+### Docker Volume with Size Limit
+```yaml
+volumes:
+  postgres_data:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=10g
+```
+
+## ⚠️ Important Notes
+
+1. **First Run**: Database initialization with dump restore takes time
+2. **Data Persistence**: Data stored in `./postgres_data` volume
+3. **Security**: Change default passwords in production
+4. **Backups**: Regularly backup your data
+5. **Monitoring**: Use `docker stats` to verify resource limits
+
+## 🔍 Troubleshooting
+
+### Container won't start
+```bash
+# Check logs
+docker-compose logs postgres
+
+# Verify permissions
+sudo chown -R 999:999 postgres_data/
+```
+
+### Can't connect from application
+- Use `localhost:5432` from host machine
+- Use `postgres:5432` from other containers
+
+### Dump restore fails
+```bash
+# Manual restore
+docker exec -i pg17_limited psql -U postgres -d your_database < dump.sql
+
+# Check logs
+docker-compose logs postgres
+```
+
+### Out of memory
+- Reduce `shared_buffers` in `postgresql.conf`
+- Increase container memory limit
+- Reduce `work_mem` value
